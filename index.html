@@ -200,6 +200,14 @@ header.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-block
 .pill.killer{background:var(--c1);color:var(--ink)}
 .rules{margin:0;font-size:13px;color:var(--muted)}
 
+.minibox{position:relative;display:block}
+.minibox.done .mini{filter:blur(4px);opacity:.75}
+.donebadge{position:absolute;inset:auto 50% 50% auto;transform:translate(50%,50%);display:inline-flex;align-items:center;gap:5px;background:var(--good-soft);color:var(--good);font-weight:700;font-size:13px;padding:5px 10px;border-radius:999px;box-shadow:0 1px 4px rgb(0 0 0 / .15);white-space:nowrap}
+.boardbox{position:relative}
+.boardbox.blurred .board{filter:blur(8px);pointer-events:none}
+.reveal{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center}
+.reveal .donebadge{position:static;transform:none;font-size:15px}
+
 /* Speelveld */
 .play{display:grid;grid-template-columns:minmax(0,600px) minmax(260px,320px);gap:24px;align-items:start;justify-content:center}
 /* Tablet rechtop (iPad 744-860px): raster en cijferblok naast elkaar, compacter paneel */
@@ -592,7 +600,9 @@ function rateStars(p){
 function starsHTML(p){if(!p.stars&&!p.difficultyText)return"";const lbl=p.stars?`${p.stars} ${p.stars===1?"ster":"sterren"}`:p.difficultyText;
   return`<span class="stars" title="${p.starsAuto?"Door de app berekend: ":"Moeilijkheid: "}${esc(p.difficultyText||lbl)}">${I.star}${p.starsAuto?"≈":""}${p.stars?p.stars:esc(p.difficultyText)}<span class="sr"> ${esc(lbl)}${p.starsAuto?", berekend":""}</span></span>`}
 function progress(p){const empty=p.givens.filter(v=>!v).length;if(!empty)return 1;let f=0;for(let i=0;i<81;i++)if(!p.givens[i]&&p.entries[i])f++;return f/empty}
-function miniHTML(p){let h="";for(let i=0;i<81;i++){const g=p.givens[i],e=p.entries[i];const cls=(COL(i)%3===2&&COL(i)<8?" bR":"")+(ROW(i)%3===2&&ROW(i)<8?" bB":"");h+=`<span class="${g?"":"e"}${cls}${p.nrc&&NRC_CELLS.has(i)?" x":""}">${g||e||""}</span>`}return`<div class="mini" aria-hidden="true">${h}${thermoSVG(p.thermos)}${cageSVG(p.cages,null,false)}</div>`}
+function miniHTMLraw(p){let h="";for(let i=0;i<81;i++){const g=p.givens[i],e=p.entries[i];const cls=(COL(i)%3===2&&COL(i)<8?" bR":"")+(ROW(i)%3===2&&ROW(i)<8?" bB":"");h+=`<span class="${g?"":"e"}${cls}${p.nrc&&NRC_CELLS.has(i)?" x":""}">${g||e||""}</span>`}return`<div class="mini" aria-hidden="true">${h}${thermoSVG(p.thermos)}${cageSVG(p.cages,null,false)}</div>`}
+/* Opgeloste puzzels: voorbeeldje wazig, zodat je de oplossing niet ziet. */
+function miniHTML(p){const m=miniHTMLraw(p);return p.solvedAt?`<span class="minibox done">${m}<span class="donebadge">${I.check.replace('<svg','<svg width="14" height="14"')}Opgelost</span></span>`:m}
 /* ---------- installeren als app ---------- */
 let installEvt=null;
 const isStandalone=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
@@ -817,7 +827,7 @@ function cardHTML(p,example){
 /* ---------- spel ---------- */
 function current(p){return p.givens.map((g,i)=>g||p.entries[i])}
 function openPuzzle(p){
-  S.cur=p;S.sel=Math.max(0,p.givens.findIndex(v=>!v));S.undo=[];S.redo=[];S.hint=null;S.msg=null;S.mode="num";S.selSet=null;setRules(p);
+  S.cur=p;S.sel=Math.max(0,p.givens.findIndex(v=>!v));S.undo=[];S.redo=[];S.hint=null;S.msg=null;S.mode="num";S.selSet=null;S.revealSolved=false;setRules(p);
   if(!p.solution){const r=solve(p.givens,2);p.solution=r.count===1?r.solution:null;p.unique=r.count}
   if(!p.stars&&p.unique===1){const st=rateStars(p);setRules(p);if(st){p.stars=st;p.starsAuto=true;if(!p.difficultyText)p.difficultyText="";persist(p,true)}}
   S.view="play";render();startTimer();
@@ -915,7 +925,7 @@ function renderPlay(){
   main.innerHTML=`<div class="play">
     <section class="boardcol">
       <div class="board-head"><h2>${esc(p.title)}</h2>${starsHTML(p)}<span class="timer" id="timer" aria-label="Speeltijd">${fmtTime(p.seconds)}</span></div>
-      ${boardHTML(p,cur)}
+      ${p.solvedAt&&!S.revealSolved?boardHTML(p,cur).replace('<div class="boardbox">','<div class="boardbox blurred">').replace(/<\/div><\/div>$/,`</div><div class="reveal"><span class="donebadge">${I.check.replace('<svg','<svg width="16" height="16"')}Opgelost in ${fmtTime(p.seconds)}</span><button class="btn primary" type="button" data-act="reveal">Oplossing tonen</button></div></div>`):boardHTML(p,cur)}
       ${uniq}
       ${p.thermos&&p.thermos.length?`<p class="rules">Thermosudoku: op elke thermometer worden de cijfers vanaf het bolletje steeds hoger.</p>`:""}
       ${p.nrc?`<p class="rules">NRC-sudoku: ook de vier grijze vakken bevatten elk de cijfers 1 tot en met 9.</p>`:""}
@@ -975,7 +985,7 @@ function after(changed){
   if(S.hint&&changed)S.hint=null;
   const cur=current(p);
   if(changed&&cur.every(v=>v)&&!p.solvedAt){
-    if(isSolved(p,cur)){p.solvedAt=Date.now();persist(p,true);render();celebrate(p);return}
+    if(isSolved(p,cur)){p.solvedAt=Date.now();S.revealSolved=true;persist(p,true);render();celebrate(p);return}
     S.msg={kind:"bad",text:"Alle vakjes zijn gevuld, maar er klopt nog iets niet. Tik op Controleer om de fouten te zien."};
   }
   persist(p);render();focusSel();
@@ -984,7 +994,7 @@ function isSolved(p,cur){if(conflicts(cur).size)return false;if(!cur.every(v=>v)
 function focusSel(){const el=main.querySelector(`[data-cell="${S.sel}"]`);if(el&&document.activeElement?.dataset?.cell!==undefined)el.focus({preventScroll:true})}
 function check(){
   const p=S.cur,cur=current(p);
-  if(isSolved(p,cur)){if(!p.solvedAt){p.solvedAt=Date.now();persist(p,true)}render();celebrate(p);return}
+  if(isSolved(p,cur)){if(!p.solvedAt){p.solvedAt=Date.now();S.revealSolved=true;persist(p,true)}render();celebrate(p);return}
   const C=conflicts(cur);let wrong=0;
   for(let i=0;i<81;i++)if(cur[i]&&!p.givens[i]&&(p.solution?cur[i]!==p.solution[i]:C.has(i)))wrong++;
   const left=cur.filter(v=>!v).length;
@@ -1048,7 +1058,7 @@ Answer with only JSON in exactly this shape:
 It may also be a killer sudoku: dashed or dotted cages with a small sum printed in a corner of the cage. If so, list every cage as {"sum":23,"cells":[[1,1],[1,2],[2,1]]} with 1-based [row, column]. The small cage sums are not cell digits: do not put them in rows.
 Add "cages":[...] to the JSON. If four extra 3x3 areas inside the grid are shaded grey (an NRC sudoku / windoku: the areas at rows 2-4 and 6-8, columns 2-4 and 6-8), add "nrc":true, otherwise "nrc":false. Use "thermos":[] and "cages":[] for an ordinary sudoku.
 Use null for stars, difficultyText or title when there is none. difficultyText is a short Dutch phrase as the user would say it (e.g. "7 sterren", "Moeilijk", "Niveau 3"). If there is no sudoku in the photo, answer {"found":false}. Output only the JSON object, with no other text.`;
-const APP_VERSION="20";
+const APP_VERSION="21";
 /* Welke herkenning? Claude met sleutel, anders (of op verzoek) gratis op het apparaat. */
 const useFreeOCR=()=>!getKey()||!!S.settings.freeOcr||S.freeOnce;
 function loadOCR(){return window.SudokuOCR?Promise.resolve():new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="ocr.js?v="+APP_VERSION;sc.onload=()=>res();sc.onerror=()=>rej(new Error("De gratis herkenning kon niet worden geladen. Ben je verbonden met internet?"));document.head.appendChild(sc)})}
@@ -1403,6 +1413,7 @@ document.addEventListener("click",e=>{
     case"free-ocr":S.settings.freeOcr=!S.settings.freeOcr;ls.set("sudoku-settings",S.settings);openSettings();break;
     case"list":closeSheet();goList();break;
     case"home":goHome();break;
+    case"reveal":S.revealSolved=true;render();break;
     case"install":if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;render()})}break;
     case"installhide":ls.set("sudoku-install-hide",true);render();break;
     case"clearfilter":S.diff="all";S.filter="all";saveView();render();break;
